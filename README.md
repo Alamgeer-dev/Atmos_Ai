@@ -27,7 +27,7 @@ Browser-based multi-output image analysis using TensorFlow.js and a MobileNetV2-
 
 ## Mobile / deployment reliability
 - The app loads TensorFlow.js from `vendor/tf.min.js` first, with a CDN fallback only if the local copy is missing.
-- Model loading tries the relative `tfjs_model/model.json` first with an 8-second timeout, then the public GitHub/jsDelivr copies. A hanging CDN path therefore falls back instead of leaving the page on “Loading neural model…”.
+- Model loading tries the relative `tfjs_model/model.json` first (12-second limit), then the public jsDelivr/GitHub copies (40-second limit). Each attempt downloads `model.json` and all weight shards under one timeout, then hands the cached bytes to TensorFlow.js, so a hanging shard also falls back instead of leaving the page on “Loading neural model…”.
 - A **Retry model** button appears if loading fails. Common causes of mobile-only failure are mobile data blocking a CDN path or a slow/hanging asset request; retry on Wi-Fi or use the fallback.
 - Photos that a mobile browser cannot decode (for example some HEIC files) fall back to `createImageBitmap` and otherwise show a clear message asking for JPG/PNG.
 

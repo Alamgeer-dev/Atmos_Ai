@@ -132,12 +132,35 @@ function loadWithTimeout(promise,ms){
  let id;const timer=new Promise((_,reject)=>{id=setTimeout(()=>reject(new Error("Timed out")),ms)});
  return Promise.race([promise,timer]).finally(()=>clearTimeout(id));
 }
-async function pingModel(url,ms=8000){
- const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),ms);
+function toAbs(u,base=location.href){return new URL(u,base).href}
+async function loadModel(url,ms=18000,onStatus=function(){}){
+ const modelUrl=toAbs(url),controller=new AbortController(),timer=setTimeout(()=>controller.abort(),ms),cache=new Map();
  try{
-  const r=await fetch(url,{signal:controller.signal,cache:"no-store"});
-  if(!r.ok)throw new Error("HTTP "+r.status);
-  await r.arrayBuffer();
+  onStatus("Fetching model config…");
+  const r=await fetch(modelUrl,{signal:controller.signal});
+  if(!r.ok)throw new Error("HTTP "+r.status+" for model.json");
+  const json=await r.json();
+  cache.set(modelUrl,{body:JSON.stringify(json),type:"application/json"});
+  const shards=[];
+  for(const group of json.weightsManifest||[])for(const path of group.paths||[]){
+   const a=toAbs(path,modelUrl);if(shards.indexOf(a)<0)shards.push(a);
+  }
+  if(shards.length){
+   onStatus("Downloading weights ("+shards.length+" files)…");
+   await Promise.all(shards.map(async u=>{
+    const rr=await fetch(u,{signal:controller.signal});
+    if(!rr.ok)throw new Error("HTTP "+rr.status+" for "+u.split("/").pop());
+    cache.set(u,{body:await rr.arrayBuffer(),type:"application/octet-stream"});
+   }));
+  }
+  onStatus("Preparing model…");
+  const fetchFunc=async function(input,init){
+   const u=typeof input==="string"?input:(input&&input.url)||(input&&input.href)||String(input);
+   const hit=cache.get(toAbs(u,modelUrl));
+   if(hit)return new Response(hit.body,{status:200,headers:{"Content-Type":hit.type}});
+   return fetch(input,init);
+  };
+  return await tf.loadLayersModel(tf.io.http(modelUrl,{fetchFunc:fetchFunc,requestInit:{signal:controller.signal}}));
  }finally{clearTimeout(timer)}
 }
 
@@ -282,9 +305,9 @@ async function init(){
  let lastError=null;
  for(let i=0;i<MODEL_URLS.length;i++){
   try{
-   $("modelStatus").textContent=`Loading neural model… (${i+1}/${MODEL_URLS.length})`;
-   await pingModel(MODEL_URLS[i]);
-   model=await tf.loadLayersModel(MODEL_URLS[i]);
+   const note=function(s){$("modelStatus").textContent=`Loading neural model… (${i+1}/${MODEL_URLS.length}) · ${s}`};
+   const limit=i===0?12000:40000;
+   model=await loadWithTimeout(loadModel(MODEL_URLS[i],limit,note),limit+5000);
    $("modelStatus").textContent="Neural model ready";$("dot").classList.add("ready");
    $("engine").textContent="TensorFlow.js · model loaded";$("retryBtn").classList.add("hidden");
    $("analyzeBtn").disabled=!currentSource;
