@@ -23,7 +23,7 @@ Browser-based multi-output image analysis using TensorFlow.js and a MobileNetV2-
 - **Weather:** The decision combines all four model heads (including the `other` class) with frame cues — sky colour coverage, upper/lower brightness, contrast and dark-pixel ratio. Frames that are non-outdoor, `other`-dominant, or weakly supported are reported as **Weather non-concern** with a short reason; brightness and temperature are hidden in that mode.
 - **Color detection / dominant color:** The 11 color bars and the dominant color blend the model's `color_pct` head (55%) with a pixel histogram measured from the actual frame (45%). The detail line shows both percentages.
 - **Motion speed:** For live camera input, consecutive downscaled frames are block-matched to estimate displacement; the dashboard shows a category plus px/s. Still photos show `N/A`.
-- **Rainy** is now stricter: it needs bluer sky coverage, a darker/less-bright scene, or noticeably higher contrast/sky-ground gradient. A bright, flat gray frame is no longer enough to trigger rain; it falls back to **Weather non-concern** unless another class has clear support.
+- **Rainy** is now stricter: it needs blue sky or genuinely dark pixels, plus stronger contrast/sky-ground gradient. A bright or medium gray overcast frame alone no longer triggers rain; it falls back to **Weather non-concern** unless another class has clear support.
 - These rules are transparent heuristics layered on the trained model. They are not professional weather instruments or calibrated colorimetry.
 
 ## Mobile / deployment reliability

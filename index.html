@@ -204,7 +204,7 @@ function weatherEvidence(q){
   shine:  clamp01(.50*norm(B+G,.05,.35)+.35*norm(L,.45,.75)+.25*R),
   cloudy: clamp01(.60*norm(G,.04,.32)+.25*(1-norm(T,.12,.45))+.20*norm(L,.22,.55)),
   foggy:  clamp01(.45*norm(G,.04,.32)+.35*(1-norm(C,.06,.22))+.20*(1-norm(T,.10,.40))),
-  rainy:  clamp01(.30*norm(B,.02,.22)+.25*(1-norm(L,.46,.72))*norm(B+G,.04,.32)+.25*norm(C,.14,.32)+.20*norm(UL-LL,.08,.28)),
+  rainy:  clamp01(.30*norm(B,.02,.22)+.30*norm(D,.30,.70)+.20*norm(C,.18,.36)+.20*norm(UL-LL,.12,.32)),
   sunrise:clamp01(.65*norm(W,.04,.30)+.25*norm(US,.12,.45)+.15*(1-norm(L,.70,.98))),
   night:  clamp01(.65*norm(N,.04,.30)+.35*norm(D,.18,.60))
  };
