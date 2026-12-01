@@ -216,9 +216,10 @@ function decideWeather(wx,br,q){
  scores.night=.50*br[0]+.50*e.night;
  scores.other=otherP;
  let best="other";for(const c of Object.keys(scores))if(scores[c]>scores[best])best=c;
+ const graySky=q.grayCov>.30&&q.skyGrayF>.65&&q.upperSat<.18&&q.meanSat<.20;
  const outdoor=q.blueCov>.08||q.warmCov>.08||q.nightCov>.08||
-  (q.grayCov>.25&&Math.abs(q.upperL-q.lowerL)>.08&&(wx[WX_INDEX.cloudy]>.45||q.meanSat>.10||q.contrast>.06))||
-  (e.foggy>.80&&otherP<.10&&wx[WX_INDEX.foggy]>.50&&q.meanL<.82);
+  (graySky&&Math.abs(q.upperL-q.lowerL)>.08&&(wx[WX_INDEX.cloudy]>.45||q.contrast>.06))||
+  (graySky&&e.foggy>.80&&otherP<.10&&wx[WX_INDEX.foggy]>.50&&q.meanL<.82);
  const modelSupport=best==="night"?br[0]:wx[WX_INDEX[best]];
  let reason="";
  if(best==="other"||otherP>=.35)reason="Scene classified as other · no weather condition";
