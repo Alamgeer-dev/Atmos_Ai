@@ -74,7 +74,7 @@
 <section class="panel"><div class="panelhead"><div><h2>Image input</h2><div class="sub">Choose a source to begin analysis</div></div><div class="source"><button id="uploadTab" class="active">Photo</button><button id="cameraTab">Camera</button></div></div>
 <div class="stage" id="stage"><div class="empty" id="empty"><div class="uploadicon">↥</div><strong>Drop an image here</strong><span>or choose a file below · JPG, PNG, WEBP</span></div><img id="preview" alt="Selected image preview"><video id="video" autoplay playsinline muted></video><div class="livebadge" id="liveBadge">● LIVE ANALYSIS</div></div>
 <input id="file" type="file" accept="image/*" class="hidden">
-<div class="controls"><button class="btn primary" id="chooseBtn">＋ Choose image</button><button class="btn" id="startCam">◎ Start camera</button><button class="btn hidden" id="captureBtn">◉ Capture frame</button><button class="btn hidden" id="stopCam">Stop camera</button><button class="btn hidden" id="switchCam">↻ Switch camera</button><button class="btn" id="analyzeBtn" disabled>Analyze image ↗</button></div><div class="hint" id="inputHint">Tip: use a clear outdoor image for more useful weather predictions.</div></section>
+<div class="controls"><button class="btn primary" id="chooseBtn">＋ Choose image</button><button class="btn" id="startCam">◎ Start camera</button><button class="btn hidden" id="captureBtn">◉ Capture frame</button><button class="btn hidden" id="stopCam">Stop camera</button><button class="btn hidden" id="switchCam">↻ Switch camera</button><button class="btn" id="analyzeBtn" disabled>Analyze image ↗</button><button class="btn hidden" id="retryBtn">↻ Retry model</button></div><div class="hint" id="inputHint">Tip: use a clear outdoor image for more useful weather predictions.</div></section>
 <section class="panel"><div class="panelhead"><div><h2>Analysis dashboard</h2><div class="sub" id="analysisStatus">Waiting for an image</div></div><div class="status"><i class="dot" id="runDot"></i><span id="runStatus">Standby</span></div></div>
 <div class="result-top"><div class="weather-icon" id="weatherIcon">☁</div><div><div class="label">Predicted weather</div><h3 id="weather">Awaiting input</h3><div class="sub" id="weatherNote">Run an analysis to see predictions</div></div><div class="confidence"><strong id="confidence">—</strong><span>DETECTION SCORE</span></div></div><div class="divider"></div>
 <div class="metrics"><div class="metric weather-only"><div class="name">☼ Brightness</div><div class="value" id="brightness">—</div><div class="detail">Image illumination class</div></div><div class="metric weather-only"><div class="name">◒ Color temperature</div><div class="value" id="temperature">—</div><div class="detail">Visual tone estimate</div></div><div class="metric"><div class="name">◉ Dominant color</div><div class="value" id="dominant">—</div><div class="detail" id="dominantDetail">Model + observed frame share</div></div><div class="metric"><div class="name">⚡ Inference time</div><div class="value" id="latency">—</div><div class="detail">Browser model execution</div></div><div class="metric"><div class="name">↔ Motion speed</div><div class="value" id="motionValue">—</div><div class="detail" id="motionDetail">Live camera speed estimate</div></div></div>
@@ -106,7 +106,8 @@
 </section>
 
 <div class="bottom">ATMOS AI · Color & Weather Condition Analyzer · Weather results combine model outputs (including the “other” class) with sky, contrast and brightness cues from the frame. Non-weather views are reported as “Weather non-concern”. Dominant color blends the model output with the colors actually observed in the frame. Motion speed is estimated from camera frame shifts in px/s. These are heuristics, not professional weather instruments.</div></div><div class="toast" id="toast"></div>
-<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
+<script src="vendor/tf.min.js"></script>
+<script>window.tf||document.write('<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"><\/script>')</script>
 <script>
 const $=id=>document.getElementById(id);
 const COL=["red","orange","yellow","green","cyan","blue","purple","pink","black","white","gray"];
@@ -115,6 +116,11 @@ const WX=["cloudy","foggy","other","rainy","shine","sunrise"], BR=["dark","mediu
 const WX_INDEX=Object.fromEntries(WX.map((c,i)=>[c,i]));
 const WEATHER_ICON={shine:"☀",cloudy:"☁",foggy:"≋",rainy:"🌧",sunrise:"🌅",night:"🌙"};
 const WEATHER_NOTE={shine:"Bright blue or open sky · sunshine detected",cloudy:"Overcast sky detected",foggy:"Low-contrast hazy scene detected",rainy:"Rain-like sky / wet scene detected",sunrise:"Warm low-light sky detected",night:"Dark night sky estimated"};
+const MODEL_URLS=[
+ "tfjs_model/model.json",
+ "https://cdn.jsdelivr.net/gh/Alamgeer-dev/Atmos_Ai@main/tfjs_model/model.json",
+ "https://raw.githubusercontent.com/Alamgeer-dev/Atmos_Ai/main/tfjs_model/model.json"
+];
 let model=null,stream=null,camMode=false,busy=false,loop=null,currentSource=null,lastObjectUrl=null,motionLoop=null,motionPrev=null,motionTime=0,motionSpeed=0,motionShift={dx:0,dy:0},cameraFacingMode="environment";
 const clamp01=v=>Math.max(0,Math.min(1,v));
 const norm=(v,a,b)=>clamp01((v-a)/(b-a));
@@ -122,6 +128,18 @@ const cap=s=>s[0].toUpperCase()+s.slice(1);
 function argmax(a){let k=0;for(let i=1;i<a.length;i++)if(a[i]>a[k])k=i;return k}
 $("colors").innerHTML=COL.map(c=>`<div class="colorrow"><span>${cap(c)}</span><div class="bar"><i id="bar-${c}" style="background:${HEX[c]}"></i></div><b id="pct-${c}">—</b></div>`).join("");
 function toast(s){$("toast").textContent=s;$("toast").classList.add("show");setTimeout(()=>$("toast").classList.remove("show"),3200)}
+function loadWithTimeout(promise,ms){
+ let id;const timer=new Promise((_,reject)=>{id=setTimeout(()=>reject(new Error("Timed out")),ms)});
+ return Promise.race([promise,timer]).finally(()=>clearTimeout(id));
+}
+async function pingModel(url,ms=8000){
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),ms);
+ try{
+  const r=await fetch(url,{signal:controller.signal,cache:"no-store"});
+  if(!r.ok)throw new Error("HTTP "+r.status);
+  await r.arrayBuffer();
+ }finally{clearTimeout(timer)}
+}
 
 /* ---- Frame sampling & visual cues (shared by weather and color detection) ---- */
 function sampleFrame(src,size=64){
@@ -255,9 +273,54 @@ function updateMotion(){
  }
  motionPrev=g;motionTime=now;
 }
-async function init(){try{await tf.ready();model=await tf.loadLayersModel("tfjs_model/model.json");$("modelStatus").textContent="Neural model ready";$("dot").classList.add("ready");$("engine").textContent="TensorFlow.js · model loaded";$("analyzeBtn").disabled=!currentSource; if(currentSource)analyze(currentSource); }catch(e){$("modelStatus").textContent="Model failed to load";$("engine").textContent="Model unavailable";toast("Could not load model. Make sure tfjs_model/ and all shard files sit beside index.html, then serve this folder using localhost.");console.error(e)}}
+async function init(){
+ if(typeof tf==="undefined"){
+  $("modelStatus").textContent="TensorFlow.js unavailable";$("engine").textContent="Library failed to load";
+  $("retryBtn").classList.remove("hidden");return toast("TensorFlow.js could not load. Check your connection and tap Retry.")
+ }
+ try{await tf.ready()}catch(e){console.error(e);$("modelStatus").textContent="TensorFlow.js init failed";$("retryBtn").classList.remove("hidden");return}
+ let lastError=null;
+ for(let i=0;i<MODEL_URLS.length;i++){
+  try{
+   $("modelStatus").textContent=`Loading neural model… (${i+1}/${MODEL_URLS.length})`;
+   await pingModel(MODEL_URLS[i]);
+   model=await tf.loadLayersModel(MODEL_URLS[i]);
+   $("modelStatus").textContent="Neural model ready";$("dot").classList.add("ready");
+   $("engine").textContent="TensorFlow.js · model loaded";$("retryBtn").classList.add("hidden");
+   $("analyzeBtn").disabled=!currentSource;
+   if(currentSource)analyze(currentSource);
+   return;
+  }catch(e){lastError=e;console.warn("Model source failed:",MODEL_URLS[i],e)}
+ }
+ $("modelStatus").textContent="Model failed to load";$("engine").textContent="Model unavailable";
+ $("runStatus").textContent="Model unavailable";$("retryBtn").classList.remove("hidden");
+ toast("Model files did not load on this connection. Tap Retry, or use a stable network.");
+ console.error(lastError);
+}
 function showPreview(src){$("preview").src=src;$("preview").classList.add("show");$("video").classList.remove("show");$("empty").classList.add("hidden");currentSource=$("preview");$("analyzeBtn").disabled=false;$("analysisStatus").textContent="Image ready for analysis"}
-$("chooseBtn").onclick=()=>$("file").click();$("file").onchange=e=>{const f=e.target.files?.[0];if(!f)return;if(!f.type.startsWith("image/"))return toast("Please select a valid image file.");if(lastObjectUrl)URL.revokeObjectURL(lastObjectUrl);lastObjectUrl=URL.createObjectURL(f);const im=new Image();im.onload=()=>{stopCamera();camMode=false;setTab(false);showPreview(lastObjectUrl);$("inputHint").textContent=`${f.name} · ${(f.size/1024).toFixed(0)} KB`;if(model)analyze(im);else currentSource=im};im.onerror=()=>toast("This image could not be opened.");im.src=lastObjectUrl};
+$("chooseBtn").onclick=()=>$("file").click();$("file").onchange=async e=>{
+ const f=e.target.files?.[0];if(!f)return;
+ if(!f.type.startsWith("image/"))return toast("Please select a valid image file.");
+ if(lastObjectUrl)URL.revokeObjectURL(lastObjectUrl);
+ lastObjectUrl=URL.createObjectURL(f);
+ let source;
+ try{
+  const im=new Image();
+  await loadWithTimeout(new Promise((resolve,reject)=>{im.onload=resolve;im.onerror=()=>reject(new Error("decode failed"));im.src=lastObjectUrl}),10000);
+  source=im;
+ }catch(first){
+  try{
+   const bm=await createImageBitmap(f),c=document.createElement("canvas");
+   c.width=bm.width;c.height=bm.height;c.getContext("2d").drawImage(bm,0,0);source=c;
+  }catch(second){
+   URL.revokeObjectURL(lastObjectUrl);lastObjectUrl=null;
+   return toast("This format cannot be opened here. Convert the photo to JPG or PNG and try again.");
+  }
+ }
+ stopCamera();camMode=false;setTab(false);showPreview(lastObjectUrl);
+ $("inputHint").textContent=`${f.name} · ${(f.size/1024).toFixed(0)} KB`;
+ currentSource=source;if(model)analyze(source);
+};
 $("stage").addEventListener("dragover",e=>{e.preventDefault();$("stage").style.borderColor="#5ce1e6"});$("stage").addEventListener("dragleave",()=>{$("stage").style.borderColor=""});$("stage").addEventListener("drop",e=>{e.preventDefault();$("stage").style.borderColor="";const f=e.dataTransfer.files?.[0];if(f){const dt=new DataTransfer();dt.items.add(f);$("file").files=dt.files;$("file").dispatchEvent(new Event("change"))}});
 function setTab(cam){$("uploadTab").classList.toggle("active",!cam);$("cameraTab").classList.toggle("active",cam);$("chooseBtn").classList.toggle("hidden",cam);$("startCam").classList.toggle("hidden",!cam||!!stream);$("captureBtn").classList.toggle("hidden",!cam||!stream);$("stopCam").classList.toggle("hidden",!cam||!stream);$("switchCam").classList.toggle("hidden",!cam||!stream);$("switchCam").textContent=cameraFacingMode==="environment"?"↻ Front camera":"↻ Back camera";$("liveBadge").classList.toggle("show",cam&&!!stream)}
 $("uploadTab").onclick=()=>{stopCamera();camMode=false;setTab(false);$("inputHint").textContent="Tip: use a clear outdoor image for more useful weather predictions."};
@@ -266,6 +329,7 @@ $("startCam").onclick=startCamera;$("stopCam").onclick=()=>{stopCamera();setTab(
 async function startCamera(){if(!navigator.mediaDevices?.getUserMedia)return toast("Camera API unavailable. Open the site using localhost or HTTPS.");try{stopCamera();try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{exact:cameraFacingMode},width:{ideal:1280},height:{ideal:720}},audio:false})}catch(firstError){stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:cameraFacingMode},width:{ideal:1280},height:{ideal:720}},audio:false})}$("video").srcObject=stream;$("video").classList.add("show");$("preview").classList.remove("show");$("empty").classList.add("hidden");await new Promise((resolve,reject)=>{if($("video").readyState>=2){resolve();return}const timer=setTimeout(()=>reject(new Error("Camera stream timed out")),8000);$("video").onloadedmetadata=()=>{clearTimeout(timer);$("video").play().then(resolve).catch(reject)};$("video").onerror=()=>{clearTimeout(timer);reject(new Error("Video stream error"))};$("video").play().then(()=>{clearTimeout(timer);resolve()}).catch(()=>{})});currentSource=$("video");motionPrev=null;motionTime=0;motionSpeed=0;setTab(true);$("analysisStatus").textContent="Live camera connected";if(loop)clearInterval(loop);if(motionLoop)clearInterval(motionLoop);motionLoop=setInterval(updateMotion,450);loop=setInterval(()=>{if(model&&stream&&!busy)analyze($("video"))},1300);if(model)analyze($("video"))}catch(e){toast("Camera unavailable: allow permission and close other apps using the camera.");console.error(e)}}
 function stopCamera(){if(loop){clearInterval(loop);loop=null}if(motionLoop){clearInterval(motionLoop);motionLoop=null}motionPrev=null;motionTime=0;motionSpeed=0;if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}$("video").srcObject=null;$("video").classList.remove("show");$("liveBadge").classList.remove("show")}
 $("analyzeBtn").onclick=()=>{if(currentSource&&model)analyze(currentSource);else if(!model)toast("Model is still loading.")};
+$("retryBtn").onclick=()=>{if(busy)return;model=null;$("dot").classList.remove("ready");$("engine").textContent="TensorFlow.js · reloading";init()};
 async function analyze(src){
  if(!model||busy||!(src.videoWidth||src.naturalWidth))return;
  busy=true;$("runStatus").textContent="Analyzing";$("runDot").style.background="#fbbf24";

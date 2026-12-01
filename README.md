@@ -7,6 +7,7 @@ Browser-based multi-output image analysis using TensorFlow.js and a MobileNetV2-
 - `tfjs_model/model.json` — TensorFlow.js LayersModel configuration.
 - `tfjs_model/group1-shard1of3.bin` through `group1-shard3of3.bin` — model weights.
 - `tfjs_model/classes.json` — output label metadata.
+- `vendor/tf.min.js` — local copy of TensorFlow.js 4.22.0 so the app does not depend on a CDN to start.
 - `assets/ATMOS_AI_Project_Report.pdf` and `.docx` — project report.
 - `assets/ATMOS_AI_Presentation.pptx` — presentation.
 - `assets/ATMOS_AI_Voiceover_Script.txt` — narration script.
@@ -23,6 +24,12 @@ Browser-based multi-output image analysis using TensorFlow.js and a MobileNetV2-
 - **Color detection / dominant color:** The 11 color bars and the dominant color blend the model's `color_pct` head (55%) with a pixel histogram measured from the actual frame (45%). The detail line shows both percentages.
 - **Motion speed:** For live camera input, consecutive downscaled frames are block-matched to estimate displacement; the dashboard shows a category plus px/s. Still photos show `N/A`.
 - These rules are transparent heuristics layered on the trained model. They are not professional weather instruments or calibrated colorimetry.
+
+## Mobile / deployment reliability
+- The app loads TensorFlow.js from `vendor/tf.min.js` first, with a CDN fallback only if the local copy is missing.
+- Model loading tries the relative `tfjs_model/model.json` first with an 8-second timeout, then the public GitHub/jsDelivr copies. A hanging CDN path therefore falls back instead of leaving the page on “Loading neural model…”.
+- A **Retry model** button appears if loading fails. Common causes of mobile-only failure are mobile data blocking a CDN path or a slow/hanging asset request; retry on Wi-Fi or use the fallback.
+- Photos that a mobile browser cannot decode (for example some HEIC files) fall back to `createImageBitmap` and otherwise show a clear message asking for JPG/PNG.
 
 ## Important documentation gaps
 The provided files do not establish the exact dataset URL/license, image counts, training/validation/test split, or measured held-out evaluation metrics. Add these from the original training source before submission. Do not report unverified accuracy.
